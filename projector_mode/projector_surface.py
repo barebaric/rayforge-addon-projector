@@ -73,12 +73,12 @@ class ProjectorSurface(WorldSurface):
 
         self.root.background = (0, 0, 0, 1)
 
-        self._work_origin_element = WorkOriginElement()
-        self.root.add(self._work_origin_element)
-
         self._extent_frame_element = AxisExtentFrameElement()
         self._extent_frame_element.set_visible(False)
         self.root.add(self._extent_frame_element)
+
+        self._work_origin_element = WorkOriginElement()
+        self.root.add(self._work_origin_element)
 
         self._tracked_axis_extents = (0.0, 0.0)
 
