@@ -1,6 +1,21 @@
 name: projector_mode
 display_name: "Projector Mode"
 description: "Display cutting area on external projector/monitor for alignment"
+long_description: |
+  Projector Mode displays your cutting area on a separate window,
+  designed for an external projector or secondary monitor.
+
+  - Projects the toolpaths directly onto your material for easy
+    alignment
+  - Shows workpieces in bright green on a black background, with the
+    axis extent frame and work origin
+  - Updates in real time as you edit the canvas
+  - Fullscreen mode for a clean projection
+
+  Open it via **View - Show Projector Dialog**.
+screenshots:
+  - screenshots/screenshot.webp
+url: "https://github.com/barebaric/rayforge-addon-projector"
 api_version: 21
 author:
   name: "Rayforge Team"
