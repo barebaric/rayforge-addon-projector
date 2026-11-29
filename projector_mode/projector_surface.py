@@ -12,8 +12,6 @@ from typing import TYPE_CHECKING, Optional, cast
 import cairo
 import numpy as np
 
-from rayforge.core.group import Group
-from rayforge.core.layer import Layer
 from rayforge.core.stock import StockItem
 from rayforge.core.workpiece import WorkPiece
 from rayforge.machine.models.machine import Machine
@@ -22,9 +20,7 @@ from rayforge.ui_gtk.canvas.worldsurface import WorldSurface
 from rayforge.ui_gtk.canvas2d.elements.axis_extent_frame import (
     AxisExtentFrameElement,
 )
-from rayforge.ui_gtk.canvas2d.elements.group import GroupElement
-from rayforge.ui_gtk.canvas2d.elements.layer import LayerElement
-from rayforge.ui_gtk.canvas2d.elements.step import StepElement
+from rayforge.ui_gtk.canvas2d.elements.document import DocumentElement
 from rayforge.ui_gtk.canvas2d.elements.stock import StockElement
 from rayforge.ui_gtk.canvas2d.elements.work_origin import WorkOriginElement
 from rayforge.ui_gtk.canvas2d.elements.workpiece import (
@@ -33,6 +29,7 @@ from rayforge.ui_gtk.canvas2d.elements.workpiece import (
 )
 
 if TYPE_CHECKING:
+    from rayforge.core.doc import Doc
     from rayforge.doceditor.editor import DocEditor
 
 logger = logging.getLogger(__name__)
@@ -200,40 +197,52 @@ class ProjectorSurface(WorldSurface):
         """
         doc = self.doc
 
-        doc_layers_set = set(doc.layers)
-        current_elements = {
-            elem.data: elem for elem in self.find_by_type(LayerElement)
+        doc_elements = list(self.find_by_type(ProjectorDocumentElement))
+        if doc_elements:
+            doc_elem = doc_elements[0]
+            if doc_elem.data is not doc:
+                doc_elem.remove()
+                self._create_and_add_document_element(doc)
+        else:
+            self._create_and_add_document_element(doc)
+
+        doc_stock_items = set(doc.stock_items)
+        current_stock_elements = {
+            elem.data: elem for elem in self.find_by_type(StockElement)
         }
 
-        for layer, elem in current_elements.items():
-            if layer not in doc_layers_set:
+        for stock_item, elem in current_stock_elements.items():
+            if stock_item not in doc_stock_items:
                 elem.remove()
 
-        for layer in doc.layers:
-            if layer not in current_elements:
-                self._create_and_add_layer_element(layer)
-
-        layer_order_map = {layer: i for i, layer in enumerate(doc.layers)}
+        for stock_item in doc.stock_items:
+            if stock_item not in current_stock_elements:
+                self._create_and_add_stock_element(stock_item)
 
         def sort_key(element):
-            if isinstance(element, LayerElement):
-                return (
-                    layer_order_map.get(element.data, len(layer_order_map))
-                    + 100
-                )
+            if isinstance(element, ProjectorDocumentElement):
+                return 100
+            if isinstance(element, StockElement):
+                return 10
             if isinstance(element, WorkOriginElement):
-                return -2
-            if isinstance(element, AxisExtentFrameElement):
                 return -1
+            if isinstance(element, AxisExtentFrameElement):
+                return -2
             return 0
 
         self.root.children.sort(key=sort_key)
 
         self.queue_draw()
 
-    def _create_and_add_layer_element(self, layer: Layer):
-        layer_elem = ProjectorLayerElement(layer=layer, canvas=self)
-        self.root.add(layer_elem)
+    def _create_and_add_document_element(self, doc: "Doc"):
+        doc_elem = ProjectorDocumentElement(doc=doc, canvas=self)
+        self.root.add(doc_elem)
+
+    def _create_and_add_stock_element(self, stock_item: StockItem):
+        stock_elem = StockElement(
+            stock_item=stock_item, canvas=self, selectable=False
+        )
+        self.root.add(stock_elem)
 
     def cleanup(self):
         """Clean up resources when the surface is destroyed."""
@@ -242,111 +251,34 @@ class ProjectorSurface(WorldSurface):
             self.machine.wcs_updated.disconnect(self._on_wcs_updated)
 
 
-class ProjectorLayerElement(LayerElement):
+class ProjectorDocumentElement(DocumentElement):
     """
-    A LayerElement variant for projector mode.
+    A DocumentElement variant for projector mode.
 
-    Creates workpiece elements with bright colors for projection.
+    Creates workpiece elements with bright colors for projection, and
+    keeps every child non-selectable.
     """
 
     def sync_with_model(self, sender, origin=None, parent_of_origin=None):
-        """
-        Reconciles child elements with the layer model.
-        """
-        if not self.data or not self.canvas:
-            logger.warning("sync_with_model: no data or canvas")
-            return
-
-        self.set_visible(self.data.visible)
-
+        """Reconciles child elements with the document model."""
         logger.debug(
-            f"ProjectorLayerElement.sync_with_model: layer={self.data.name}"
+            "ProjectorDocumentElement.sync_with_model: doc=%s",
+            self.data.name,
         )
+        super().sync_with_model(sender, origin, parent_of_origin)
+        for element in self.get_all_children_recursive():
+            element.selectable = False
 
-        model_items = {
-            c
-            for c in self.data.children
-            if isinstance(c, (WorkPiece, Group, StockItem))
-        }
-        current_visual_elements = [
-            elem
-            for elem in self.children
-            if elem.__class__.__name__
-            in (
-                "ProjectorWorkPieceElement",
-                "WorkPieceElement",
-                "GroupElement",
-                "StockElement",
-            )
-        ]
-
-        for elem in current_visual_elements[:]:
-            if elem.data not in model_items:
-                elem.remove()
-
-        current_item_data = {elem.data for elem in self.children}
-        items_to_add = model_items - current_item_data
-
-        for item_data in items_to_add:
-            new_elem = None
-            if isinstance(item_data, WorkPiece):
-                surface = cast(ProjectorSurface, self.canvas)
-                new_elem = ProjectorWorkPieceElement(
-                    workpiece=item_data,
-                    view_manager=surface.editor.view_manager,
-                    canvas=self.canvas,
-                    selectable=False,
-                )
-            elif isinstance(item_data, Group):
-                new_elem = GroupElement(
-                    group=item_data,
-                    canvas=self.canvas,
-                    selectable=False,
-                )
-            elif isinstance(item_data, StockItem):
-                new_elem = StockElement(
-                    stock_item=item_data,
-                    canvas=self.canvas,
-                    selectable=False,
-                )
-
-            if new_elem:
-                self.add(new_elem)
-
-        if self.data.workflow is None:
-            return
-
-        current_step_elements = [
-            elem for elem in self.children if isinstance(elem, StepElement)
-        ]
-        model_steps = set(self.data.workflow.steps)
-
-        for elem in current_step_elements:
-            if elem.data not in model_steps:
-                elem.remove()
-
-        current_step_data = {
-            elem.data
-            for elem in self.children
-            if isinstance(elem, StepElement)
-        }
-        steps_to_add = model_steps - current_step_data
-
-        for step_data in steps_to_add:
-            surface = cast(ProjectorSurface, self.canvas)
-            step_elem = StepElement(
-                step=step_data,
-                pipeline=surface.editor.pipeline,
-                canvas=self.canvas,
-            )
-            self.add(step_elem)
-
-        for elem in self.children:
-            if isinstance(elem, StepElement):
-                elem._update_sibling_ops_visibility()
-
-        self.sort_children_by_z_order()
-        self.canvas.queue_draw()
+    def _create_workpiece_element(
+        self, workpiece: WorkPiece
+    ) -> "ProjectorWorkPieceElement":
+        surface = cast(ProjectorSurface, self.canvas)
+        return ProjectorWorkPieceElement(
+            workpiece=workpiece,
+            view_manager=surface.editor.view_manager,
+            canvas=self.canvas,
+            selectable=False,
+        )
 
 
 class ProjectorWorkPieceElement(WorkPieceElement):
@@ -384,8 +316,9 @@ class ProjectorWorkPieceElement(WorkPieceElement):
             f"ProjectorWorkPieceElement.draw() called for '{self.data.name}'"
         )
 
-        if not self.data.layer or not self.data.layer.workflow:
-            logger.debug(f"No layer or workflow for '{self.data.name}'")
+        doc = self.data.doc
+        if doc is None:
+            logger.debug(f"No document for '{self.data.name}'")
             return
 
         world_w, world_h = self.data.size
@@ -395,7 +328,7 @@ class ProjectorWorkPieceElement(WorkPieceElement):
 
         bright_green = (0.0, 1.0, 0.0, 1.0)
 
-        for step in self.data.layer.workflow.steps:
+        for step in doc.steps:
             step_uid = step.uid
             if not self._ops_visibility.get(step_uid, True):
                 continue
@@ -517,8 +450,9 @@ class ProjectorWorkPieceElement(WorkPieceElement):
         self._ops_metadata_cache.clear()
         self._projector_cache.clear()
 
-        if self.data.layer and self.data.layer.workflow:
-            for step in self.data.layer.workflow.steps:
+        doc = self.data.doc
+        if doc is not None:
+            for step in doc.steps:
                 self.clear_ops_surface(step.uid)
 
         self.trigger_update()
