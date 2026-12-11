@@ -16,7 +16,7 @@ long_description: |
 screenshots:
   - screenshots/screenshot.webp
 url: "https://github.com/barebaric/rayforge-addon-projector"
-api_version: 25
+api_version: 27
 author:
   name: "Rayforge Team"
   email: "noreply@rayforge.org"

@@ -60,8 +60,13 @@ def register_actions(action_registry):
 
 
 @hookimpl
-def on_unload():
-    """Clean up projector window when addon is disabled."""
+def register_unloads(unload_registry):
+    """Ask to be told when the addon is unloaded."""
+    unload_registry.register(ADDON_NAME, _teardown)
+
+
+def _teardown():
+    """Clean up projector window when the addon is disabled."""
     global _window, _action
     if _window:
         _window.destroy()
